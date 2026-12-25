@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Require sign-in by default. Everything except sign-in, account creation, the
+  privacy and terms pages, and the health checks needs an account, on new and
+  existing installations. Browsers that are already signed in continue without a
+  new prompt. Feed readers, link previews, and scripts must send a session
+  token; `cache-profile-images.mjs` and `perf-smoke.mjs` read one from
+  `SWARTZIT_SESSION_TOKEN`.
+- Require an invite to create an account. Administrators create single-use links
+  under Admin → Users; each works for 7 days. Existing accounts are unaffected.
+- Fix the sign-up form being refused as a cross-site post, and losing the handle
+  when a password is suggested.
+
 ## 0.1.91-20261003T2304
 
 - Upgrade the web build to SvelteKit 3 and adapter-node 6, and migrate the

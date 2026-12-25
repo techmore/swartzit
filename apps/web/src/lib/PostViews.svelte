@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { createDwellClock } from './dwell.mjs';
+  import { readSessionToken } from './session-store.js';
   export let id;
   export let initial;
   let counts = initial, element;
@@ -34,7 +35,7 @@
       sending = true;
       try {
         const response = await fetch('/api/posts/' + id + '/views', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + readSessionToken() },
           body: JSON.stringify({ visit_id: visit, visible_seconds: milestone }),
           signal: controller.signal
         });

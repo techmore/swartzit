@@ -22,7 +22,12 @@ starts hidden.
 
 ## Accounts
 
-- `POST /api/accounts` signs up, `POST /api/sessions` signs in and returns a
+Every request except sign-up and sign-in needs the bearer token. The first
+request that sends it also receives a session cookie; a client that shares one
+cookie store can then load `/media/…` and other images without the header.
+
+- `POST /api/accounts` signs up and needs an `invite` code from an
+  administrator; without one it answers `400`. `POST /api/sessions` signs in and returns a
   bearer token, `DELETE /api/sessions` signs out.
 - `DELETE /api/me` with `{"password": "…"}` deletes the signed-in account:
   handle becomes `deleted-<id>`, profile and password are removed, sessions,

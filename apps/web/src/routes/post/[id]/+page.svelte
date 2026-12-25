@@ -26,7 +26,7 @@
   $: previousArticle = articleIndex > 0 ? articleSeries[articleIndex - 1] : null;
   $: nextArticle = articleIndex >= 0 && articleIndex < articleSeries.length - 1 ? articleSeries[articleIndex + 1] : null;
   $: previewTitle = `${data.post.title} — Swartzit`;
-  $: previewDescription = (data.post.body || '').replace(/\s+/g, ' ').trim().slice(0, 240) || 'A public discussion on Swartzit.';
+  $: previewDescription = (data.post.body || '').replace(/\s+/g, ' ').trim().slice(0, 240) || 'A discussion on Swartzit.';
   $: previewMedia = mediaValue(data.post.source?.media?.[0]);
   $: canonicalUrl = data.canonical_url;
   onMount(() => {

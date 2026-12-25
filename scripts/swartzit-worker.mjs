@@ -660,7 +660,7 @@ if ((await call('/api/admin/settings')).modules?.content_runners?.enabled) {
 // Keep small public X avatars local after imports. A cache miss is harmless;
 // the web UI falls back to the source URL until a later run succeeds.
 try {
-  const cached=await exec(process.execPath,[workerPaths.script('cache-profile-images.mjs')],{cwd:workerRoot,env:{...workerEnv,PROFILE_IMAGE_CACHE_DIR:workerPaths.state('profile-cache')}});
+  const cached=await exec(process.execPath,[workerPaths.script('cache-profile-images.mjs')],{cwd:workerRoot,env:{...workerEnv,API_URL:api,SWARTZIT_SESSION_TOKEN:token,PROFILE_IMAGE_CACHE_DIR:workerPaths.state('profile-cache')}});
   if(cached.code!==0) console.error(cached.err.slice(-1000)||'profile image cache failed');
 } catch(e) { console.error(`profile image cache failed: ${e.message}`); }
 await call('/api/sessions','DELETE');

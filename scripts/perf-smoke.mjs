@@ -8,6 +8,9 @@ const requests = Number(value('--requests', '100'));
 const concurrency = Number(value('--concurrency', '4'));
 if (!Number.isInteger(requests) || requests < 1 || !Number.isInteger(concurrency) || concurrency < 1) throw new Error('requests and concurrency must be positive integers');
 
+const token = process.env.SWARTZIT_SESSION_TOKEN;
+const headers = token ? { authorization: `Bearer ${token}` } : {};
+
 const durations = [], errors = [];
 let next = 0;
 async function worker() {
@@ -16,7 +19,7 @@ async function worker() {
     if (index >= requests) return;
     const started = performance.now();
     try {
-      const response = await fetch(base + path, { signal: AbortSignal.timeout(15_000) });
+      const response = await fetch(base + path, { headers, signal: AbortSignal.timeout(15_000) });
       const body = await response.arrayBuffer();
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       durations.push({ ms: performance.now() - started, bytes: body.byteLength });

@@ -72,6 +72,11 @@ sql "WITH RECURSIVE fixture(g) AS (
 sql "ANALYZE posts"
 sql "ANALYZE post_stats"
 
+SWARTZIT_SESSION_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+export SWARTZIT_SESSION_TOKEN
+token_hash=$(python3 -c 'import hashlib, os; print(hashlib.sha256(os.environ["SWARTZIT_SESSION_TOKEN"].encode()).hexdigest())')
+sql "INSERT INTO sessions(token_hash,author_id,expires_at) VALUES (X'${token_hash}',${author_id},strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day'))"
+
 echo "fixture database=${FIXTURE_DB} small_posts=10000 total_posts=100000"
 echo
 echo "-- 10k-post community feed plan --"

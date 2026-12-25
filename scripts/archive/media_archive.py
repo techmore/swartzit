@@ -216,7 +216,7 @@ class Publisher:
         if self.ready:
             return
         self._login()
-        status, _ = self._call('GET', f'/api/communities/{self.community}', auth=False)
+        status, _ = self._call('GET', f'/api/communities/{self.community}')
         if status == 404:
             info = {'slug': self.community, 'name': self.community_info.get('name', self.community),
                     'description': self.community_info.get('description', '')}

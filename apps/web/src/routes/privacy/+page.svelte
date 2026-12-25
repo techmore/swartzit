@@ -9,16 +9,16 @@
   <h1 class="page-title">Privacy</h1>
   <p class="lede">Swartzit is run by the people who host this server. This page explains what this server and the Swartzit apps keep about you.</p>
 
-  <h2>Reading without an account</h2>
-  <p>You can read, listen, and use the Bible reader without an account. The server keeps short-lived request logs (the page asked for, the time, and a one-way hash of your network address) to keep the site running and to block abuse. Your choice of Standard or Bible mode, light or dark, and playback speed are stored on your own device.</p>
+  <h2>Visiting this server</h2>
+  <p>Reading, listening, and the Bible reader need an account. The server keeps short-lived request logs (the page asked for, the time, and a one-way hash of your network address) to keep the site running and to block abuse. Your choice of Standard or Bible mode, light or dark, and playback speed are stored on your own device.</p>
 
   <h2>If you create an account</h2>
   <ul>
     <li>Your handle, an optional display name, bio, and picture, and a securely hashed password. We never see or store your password itself.</li>
     <li>What you post: posts, comments, and the votes, bookmarks, follows, and reports you make.</li>
-    <li>A sign-in token on your device so you stay signed in.</li>
+    <li>A sign-in token on your device, also kept as a cookie, so you stay signed in.</li>
   </ul>
-  <p>Posts and comments are public and may be copied by feed readers, exports, and mirrors.</p>
+  <p>Posts and comments are visible to everyone with an account on this server, who may copy or export them.</p>
 
   <h2>What we do not do</h2>
   <p>We do not sell your information, show you targeted advertising, or track you across other apps and websites. The Swartzit apps contain no third-party analytics or advertising code.</p>

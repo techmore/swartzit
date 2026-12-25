@@ -1,6 +1,6 @@
 import { apiUrl } from '#lib/server/api-url.mjs';
 
-export async function GET({ params }) {
+export async function GET({ params, fetch }) {
   if (!/^\d+$/.test(params.id) || !/^(original|thumbnail)$/.test(params.variant)) {
     return new Response('Not found', { status: 404 });
   }
