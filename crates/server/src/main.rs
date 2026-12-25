@@ -3821,6 +3821,7 @@ mod tests {
         let handler = source
             .split("pub async fn set_post_content_rating")
             .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
             .expect("set_post_content_rating handler is present");
         assert!(
             handler.contains("require_admin(&headers, &db).await?"),
