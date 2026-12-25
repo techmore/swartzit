@@ -133,7 +133,7 @@
       {#each visualMedia as item, index}
         {@const media = attachment(item)}
         <figure class:carousel-slide={visualMedia.length > 1} class:inactive={visualMedia.length > 1 && index !== activeMedia}>
-          {#if failed[media.src]}<p>This browser could not load the {media.kind === 'video' ? 'video' : 'image'}. <a href={source.source_url} target="_blank" rel="noopener noreferrer">View original post</a></p>
+          {#if failed[media.src]}<p class="media-unavailable" role="status"><span aria-hidden="true">⚠</span> {media.kind === 'video' ? 'Video' : 'Image'} unavailable<span aria-hidden="true"> · </span><a href={source.source_url} target="_blank" rel="noopener noreferrer">View original post ↗</a></p>
           {:else if media.kind === 'video'}
             <!-- Source videos have no caption tracks available. -->
             <!-- svelte-ignore a11y_media_has_caption -->
@@ -169,6 +169,8 @@
   .source-post>div:first-child{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap}
   .source-heading{align-items:center}.source-avatar{width:32px;height:32px;border-radius:50%;object-fit:cover;background:var(--subtle,#dde3da)}.source-avatar-fallback{display:grid;place-items:center;font-weight:700;color:var(--link,#215e47)}
   .source-identity{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:1}.source-identity strong{font-size:.92rem}.source-handle,.source-identity time{font-size:.78rem;color:var(--muted,#66766c)}.source-right{display:flex;align-items:center;gap:8px}.provider-badge{font-size:.8rem;color:var(--muted,#66766c);font-weight:700}.source-link{font-size:1.1rem;text-decoration:none}
+  /* The "view original" arrow is a 13px glyph; give it a thumb-sized target. */
+  @media (pointer:coarse){.source-link{display:inline-grid;place-items:center;min-width:44px;min-height:44px;margin:-10px -12px -10px -8px}}
   .profile-hover{position:relative;display:flex;align-items:center;outline:none}.profile-hover:focus-visible .source-avatar{box-shadow:0 0 0 3px var(--link,#215e47)}
   .profile-card{position:absolute;z-index:5;top:42px;left:0;width:280px;padding:14px;border:1px solid var(--border,#89a28c);border-radius:10px;background:var(--surface,#fff);box-shadow:0 8px 24px #0003;visibility:hidden;opacity:0;transform:translateY(-4px);transition:opacity .12s,transform .12s,visibility .12s;pointer-events:none}
   .profile-hover:hover .profile-card,.profile-hover:focus-within .profile-card,.profile-hover:focus .profile-card{visibility:visible;opacity:1;transform:translateY(0);pointer-events:auto}
@@ -182,6 +184,7 @@
   .source-images{display:grid;gap:8px;margin:8px 0;max-width:680px}
   .media-shell{position:relative}.carousel-shell{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}.carousel-images{display:block;min-height:220px}.carousel-slide.inactive{display:none}.carousel-button{width:36px;height:36px;border:1px solid var(--border,#c7d0c6);border-radius:50%;background:var(--surface,#fff);color:var(--text,#15251b);font-size:1.8rem;line-height:1;cursor:pointer}.carousel-button:hover{background:var(--subtle,#f0f3ec)}.carousel-status{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:680px;color:var(--muted,#66766c);font-size:.78rem}.carousel-dots{display:flex;gap:5px}.carousel-dots button{width:7px;height:7px;padding:0;border:0;border-radius:50%;background:var(--border,#c7d0c6);cursor:pointer}.carousel-dots button.active{background:var(--link,#215e47);transform:scale(1.25)}
   figure{margin:0;min-width:0} figcaption{margin-top:6px;color:var(--muted,#66766c)}
+  .source-post .media-unavailable{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;padding:8px 10px;border:1px dashed var(--border,#c7d0c6);border-radius:var(--radius-sm);background:var(--subtle,#f5f7f3);color:var(--muted,#53615d);font-size:.8rem;line-height:1.3}.media-unavailable a{font-weight:600}.carousel-images:has(.carousel-slide:not(.inactive) .media-unavailable){min-height:0}
   .source-images img,.source-images video{border-radius:var(--radius-sm);width:100%;max-height:420px;object-fit:contain;background:var(--subtle,#dde3da);display:block}
   .source-images video{height:clamp(220px,30vw,420px);aspect-ratio:16/9}
   .video-tools{display:flex;align-items:center;gap:10px;margin-top:7px}.video-tools a{font-size:.76rem;font-weight:600}

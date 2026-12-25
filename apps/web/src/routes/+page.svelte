@@ -17,6 +17,8 @@
   function applyContentFilters(params, targetFeed = data.feed) { if (targetFeed === 'rated') { params.set('ratings', data.ratings || 'rx'); return params; } if (['following', 'buddies'].includes(targetFeed) && ['following', 'buddies'].includes(data.feed) && data.ratings) { params.set('ratings', data.ratings); return params; } if (data.feed === 'rated' || data.ratings) return params; params.set('hide_r', String(data.hideR)); if (!data.hideX) params.set('show_x', 'true'); return params; }
   function feedHref(feed, includeFilters = true) { const params = new URLSearchParams({feed,sort:data.sort}); if (data.community) params.set('community',data.community); if (data.q) params.set('q',data.q); return '/' + (includeFilters ? '?' + applyContentFilters(params, feed) : '?' + params); }
   function clearRHref() { const params = new URLSearchParams({feed:data.feed,sort:data.sort,hide_r:'false'}); if (data.community) params.set('community',data.community); if (data.q) params.set('q',data.q); if (!data.hideX) params.set('show_x', 'true'); return '/?' + params; }
+  const MEDIA_TABS = [['', 'All posts'], ['video', 'Videos'], ['audio', 'Audio']];
+  function mediaHref(media) { const params = new URLSearchParams({feed:'timeline',sort:data.sort,community:data.community}); if (media) params.set('media', media); if (data.q) params.set('q',data.q); if (data.scope === 'all') params.set('scope','all'); return '/?' + applyContentFilters(params, 'timeline'); }
   function communityHref(slug = '') { const params = new URLSearchParams({feed:data.feed,sort:data.sort}); if (slug) params.set('community', slug); if (data.q) params.set('q',data.q); return '/?' + applyContentFilters(params); }
   // In Biblical mode the rail lists only the Bible communities (plus the one being viewed); "Everything" shows the rest.
   $: bibleRail = data.bible?.enabled && data.scope !== 'all' ? data.bible.communities ?? [] : null;
@@ -27,7 +29,7 @@
   let token = '';
   let feedPosts = data.posts, feedHasMore = data.hasMore, feedPage = data.page, feedLoading = false, feedError = '';
   let feedKey = '', activeFeedKey = '', feedRequestController, followingInitialKey = '', initialPosts = data.posts;
-  $: feedKey = JSON.stringify([data.feed, data.community, data.q, data.sort, data.hideR, data.hideX, data.ratings, data.page, data.scope]);
+  $: feedKey = JSON.stringify([data.feed, data.community, data.q, data.sort, data.hideR, data.hideX, data.ratings, data.page, data.scope, data.media]);
   $: if (feedKey !== activeFeedKey) {
     activeFeedKey = feedKey;
     feedRequestController?.abort();
@@ -80,6 +82,7 @@
     const params = new URLSearchParams({sort:data.sort,page:String(page)});
     if (data.q) params.set('q',data.q);
     if (data.community) params.set('community',data.community);
+    if (data.media) params.set('media',data.media);
     if (data.scope === 'bible' && data.feed === 'timeline') params.set('scope', 'bible');
     if (data.ratings) params.set('ratings', data.ratings);
     else {
@@ -158,6 +161,7 @@
       </nav>
         <form class="controls" method="GET" action="/">
           {#if data.community}<input type="hidden" name="community" value={data.community} />{/if}
+          {#if data.media}<input type="hidden" name="media" value={data.media} />{/if}
           <input type="hidden" name="feed" value={data.feed} />
           {#if data.scope === 'all'}<input type="hidden" name="scope" value="all" />{/if}
           {#if data.q}<input type="hidden" name="q" value={data.q} />{/if}
@@ -192,18 +196,32 @@
           {/each}
           <a class="everything" class:active={data.scope === 'all'} href={everythingHref()}>Everything</a>
         </nav>
-        {#if data.reading && !data.community && data.page === 1}
-          <section class="reading-strip" aria-label="Today’s reading">
-            <div><small>Today’s reading</small><a href="/bible">{data.reading.summary}</a></div>
-            {#if data.reading.tracks.length}<button type="button" class="btn-sm" onclick={() => playTracks(data.reading.tracks, 0)}><Icon name="play" size={14} filled /> Listen</button>{/if}
-          </section>
-        {/if}
       {/if}
 
-      {#if showWelcome && !data.bible?.enabled}
+      {#if data.community && data.feed === 'timeline'}
+        <nav class="media-tabs" aria-label="Show">
+          {#each MEDIA_TABS as [media, label]}
+            <a class:active={(data.media ?? '') === media} aria-current={(data.media ?? '') === media ? 'page' : undefined} href={mediaHref(media)}>{label}</a>
+          {/each}
+        </nav>
+      {/if}
+
+      {#if showWelcome}
         <section class="welcome" aria-label="About Swartzit">
-          <p><strong>Read freely.</strong> Participate under a pseudonym. Take your community with you.</p>
-          <div class="welcome-actions"><a class="btn btn-sm" href="/signup">Join</a><a class="about-link" href="/about">About</a><button type="button" class="icon-btn dismiss" aria-label="Dismiss" title="Dismiss" onclick={dismissWelcome}><Icon name="x" size={16} /></button></div>
+          {#if data.bible?.enabled}
+            <p><strong>Scripture, sermons and study.</strong> Read and listen together.</p>
+            <div class="welcome-actions"><a class="btn btn-sm" href="/bible">Open the Bible</a><button type="button" class="icon-btn dismiss" aria-label="Dismiss" title="Dismiss" onclick={dismissWelcome}><Icon name="x" size={16} /></button></div>
+          {:else}
+            <p>Participate under a pseudonym. Take your community with you.</p>
+            <div class="welcome-actions"><a class="btn btn-sm" href="/signup">Join</a><a class="about-link" href="/about">About</a><button type="button" class="icon-btn dismiss" aria-label="Dismiss" title="Dismiss" onclick={dismissWelcome}><Icon name="x" size={16} /></button></div>
+          {/if}
+        </section>
+      {/if}
+
+      {#if data.bible?.enabled && data.feed === 'timeline' && !data.q && data.reading && !data.community && data.page === 1}
+        <section class="reading-strip" aria-label="Today’s reading">
+          <div><small>Today’s reading</small><a href="/bible">{data.reading.summary}</a></div>
+          {#if data.reading.tracks.length}<button type="button" class="btn-sm" onclick={() => playTracks(data.reading.tracks, 0)}><Icon name="play" size={14} filled /> Listen</button>{/if}
         </section>
       {/if}
 
@@ -262,6 +280,10 @@
   .feed-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); }
   .feed-tabs a { padding: 6px 14px; border-radius: 999px; font-size: .85rem; font-weight: 600; color: var(--muted); }
   .feed-tabs a:hover { color: var(--heading); }
+  .media-tabs { display: flex; gap: 6px; margin: 10px 0 4px; }
+  .media-tabs a { padding: 7px 16px; min-height: 36px; display: inline-flex; align-items: center; border-radius: 999px; border: 1px solid var(--border); font-size: .88rem; font-weight: 600; color: var(--muted); background: var(--surface); }
+  .media-tabs a:hover { color: var(--heading); }
+  .media-tabs a.active { background: var(--heading); border-color: var(--heading); color: var(--surface); }
   .feed-tabs a.active { background: var(--surface); color: var(--heading); box-shadow: var(--shadow-sm); }
   .chip-row { display: none; }
 
@@ -271,7 +293,7 @@
   .bible-tabs a.active { color: var(--accent-fg); background: var(--accent); }
   .bible-tabs .everything { margin-left: auto; font: 600 .78rem/1.6 var(--font-sans); }
   .reading-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--gilt, var(--border)) 40%, var(--border)); border-radius: var(--radius); background: var(--surface); }
-  .reading-strip small { display: block; color: var(--gilt, var(--muted)); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .reading-strip small { display: block; color: var(--gilt-text, var(--muted)); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
   .reading-strip a { font: 600 1rem/1.35 var(--font-serif); color: var(--heading); }
   .reading-strip a:hover { color: var(--accent); }
   .reading-strip button { display: inline-flex; align-items: center; gap: 6px; flex: none; border-radius: 999px; }
@@ -308,6 +330,18 @@
   .pagination p { margin: 0; color: var(--muted); font-size: .85rem; }
   .sentinel { width: 100%; height: 1px; pointer-events: none; }
 
+  @media (pointer: coarse) {
+    .welcome .dismiss { width: 44px; min-height: 44px; margin-right: -8px; }
+    .about-link { display: inline-flex; align-items: center; min-height: 44px; }
+    /* Tabs keep their compact look; the tap area grows to 44px. */
+    .feed-tabs a, .bible-tabs a { position: relative; }
+    .feed-tabs a::after, .bible-tabs a::after { content: ""; position: absolute; inset: -6px 0; }
+    .ctl select, .ctl-button { min-height: 44px; }
+    .ctl select { padding-left: 12px; }
+    .ctl-button { padding: 0 14px; }
+    .rail-link { min-height: 44px; }
+    .back-all, .clear-search { min-height: 44px; }
+  }
   @media (max-width: 960px) {
     .layout { display: block; }
     .rail { display: none; }
@@ -319,8 +353,12 @@
   @media (max-width: 700px) {
     .home { padding: 12px 0 120px; }
     .feed-bar, .chip-row, .welcome, .feed-head, .state, .bible-tabs, .reading-strip { margin-left: 12px; margin-right: 12px; }
-    .bible-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    /* One swipeable row. The fading right edge shows there is more to scroll to. */
+    .bible-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: 0; padding-right: 28px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+    .bible-tabs::-webkit-scrollbar { display: none; }
     .bible-tabs a { flex: none; }
+    .bible-tabs .everything { margin-left: 4px; }
+    .chip-row { margin-right: 0; padding-right: 28px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
     .feed-tabs { width: 100%; }
     .feed-tabs a { flex: 1; text-align: center; padding: 7px 4px; }
     .controls { width: 100%; justify-content: space-between; }

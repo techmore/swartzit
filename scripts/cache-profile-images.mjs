@@ -7,10 +7,12 @@ const api=process.env.API_URL??'http://127.0.0.1:8080';
 const root=process.env.PROFILE_IMAGE_CACHE_DIR??'.local/profile-cache';
 const limit=Math.max(1,Math.min(Number(process.env.PROFILE_IMAGE_LIMIT??500),5000));
 const trusted=url=>{try{const u=new URL(url);return u.protocol==='https:'&&u.hostname==='pbs.twimg.com'&&!u.username&&!u.password&&!u.port&&u.pathname.includes('/profile_images/');}catch{return false;}};
-const response=await fetch(`${api}/api/posts?page=1`,{headers:{accept:'application/json'},signal:AbortSignal.timeout(15000)});
+const token=process.env.SWARTZIT_SESSION_TOKEN;
+const headers={accept:'application/json',...(token?{authorization:`Bearer ${token}`}:{})};
+const response=await fetch(`${api}/api/posts?page=1`,{headers,signal:AbortSignal.timeout(15000)});
 if(!response.ok)throw new Error(`Could not read posts: HTTP ${response.status}`);
 const first=await response.json(); const posts=[...(first.posts??[])];
-for(let page=2; first.has_more && posts.length<limit; page++) { const r=await fetch(`${api}/api/posts?page=${page}`,{signal:AbortSignal.timeout(15000)}); if(!r.ok)break; const data=await r.json(); posts.push(...(data.posts??[])); if(!data.has_more)break; }
+for(let page=2; first.has_more && posts.length<limit; page++) { const r=await fetch(`${api}/api/posts?page=${page}`,{headers,signal:AbortSignal.timeout(15000)}); if(!r.ok)break; const data=await r.json(); posts.push(...(data.posts??[])); if(!data.has_more)break; }
 await mkdir(root,{recursive:true}); let cached=0, reused=0, skipped=0;
 const files=await readdir(root);
 const byUrl=new Map();

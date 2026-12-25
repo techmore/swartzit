@@ -2,13 +2,19 @@ import { apiUrl } from '#lib/server/api-url.mjs';
 
 // One origin in both development and the standalone Node deployment.
 // Never accept an upstream host from the request or forward browser cookies.
-async function proxy({ request, params, url }) {
+async function proxy({ request, params, url, locals }) {
   const upstream = new URL(`/api/${params.path}`, apiUrl());
   upstream.search = url.search;
   const headers = new Headers();
   for (const name of ['content-type', 'authorization']) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
+  }
+  // The session cookie stands in for a missing token on reads and sign-out.
+  // Other writes must send the token themselves.
+  const cookieAllowed = ['GET', 'HEAD'].includes(request.method) || (request.method === 'DELETE' && params.path === 'sessions');
+  if (cookieAllowed && locals.sessionToken && !headers.has('authorization')) {
+    headers.set('authorization', `Bearer ${locals.sessionToken}`);
   }
   // Caddy owns the public edge. Carry its client address through the trusted
   // local web-to-API hop so the API can hash it for security activity without

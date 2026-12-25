@@ -6,10 +6,13 @@
   import MobileNav from '#lib/MobileNav.svelte';
   import PostComposer from '#lib/PostComposer.svelte';
   import AudioPlayer from '#lib/AudioPlayer.svelte';
+  import NavProgress from '#lib/NavProgress.svelte';
+  import { readSessionToken } from '#lib/session-store.js';
   import { afterNavigate } from '$app/navigation';
 afterNavigate(({ to }) => {
   if (to && !to.url.pathname.startsWith('/admin')) {
-    fetch('/api/views', { method: 'POST' }).catch(() => {});
+    const token = readSessionToken();
+    if (token) fetch('/api/views', { method: 'POST', headers: { authorization: `Bearer ${token}` } }).catch(() => {});
     window.dispatchEvent(new CustomEvent('project:page', {detail: to.url.pathname}));
   }
 });
@@ -26,6 +29,7 @@ function skipToContent(event) {
 </script>
 <svelte:head><script src="/project-analytics.js" defer></script></svelte:head>
 <a class="skip-link" href="#main-content" onclick={skipToContent}>Skip to content</a>
+<NavProgress />
 <AdSenseLoader clientId={data.adsenseClientId} />
 <SiteHeader />
 <slot />

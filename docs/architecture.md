@@ -1,7 +1,7 @@
 # Swartzit architecture
 
-The prototype is a server-rendered, text-first discussion service. Public
-reading does not require an account. Accounts, posting, voting, uploads, and
+The prototype is a server-rendered, text-first discussion service. Reading
+requires an account. Accounts, posting, voting, uploads, and
 moderation operate behind explicit policies for pseudonyms, replication, and
 migration; federation remains future work.
 

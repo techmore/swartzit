@@ -377,6 +377,49 @@ pub async fn moderation_history(
     ))
 }
 
+#[derive(Deserialize)]
+pub struct RemovePost {
+    note: Option<String>,
+}
+
+/// Take down a published post: it leaves every feed and its page returns
+/// 404. The row, comments and votes are kept so the decision can be audited.
+pub async fn remove_post(
+    State(db): State<SqlitePool>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(input): Json<RemovePost>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor = require_admin(&headers, &db).await?;
+    let note = input.note.unwrap_or_default().trim().to_owned();
+    if note.len() > 1000 {
+        return Err(ApiError::Invalid("Note is too long"));
+    }
+    let updated = sqlx::query(
+        "UPDATE posts
+         SET moderation_status = 'rejected', moderation_reviewed_by = ?2,
+             moderation_reviewed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+    )
+    .bind(id)
+    .bind(actor)
+    .execute(&db)
+    .await?
+    .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::Missing);
+    }
+    operations::clear_public_cache();
+    log_event(
+        &db,
+        "info",
+        "admin.post_removed",
+        serde_json::json!({"actor_id": actor, "post_id": id, "note": note}),
+    )
+    .await;
+    Ok(Json(serde_json::json!({"post_id": id, "removed": true})))
+}
+
 pub async fn decide_moderation(
     State(db): State<SqlitePool>,
     headers: HeaderMap,
@@ -696,7 +739,7 @@ async fn set_bible_module(db: &SqlitePool, actor: i64, enabled: bool) -> Result<
     if enabled {
         for (slug, name, description) in BIBLE_COMMUNITIES {
             sqlx::query(
-                "INSERT INTO communities(slug, name, description) VALUES (?1, ?2, ?3)
+                "INSERT INTO communities(slug, name, description, app_visible) VALUES (?1, ?2, ?3, 1)
                  ON CONFLICT (slug) DO NOTHING",
             )
             .bind(slug)
@@ -715,6 +758,43 @@ async fn set_bible_module(db: &SqlitePool, actor: i64, enabled: bool) -> Result<
     )
     .await;
     Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct CommunityAppVisibility {
+    visible: bool,
+}
+
+/// Choose whether native app clients (the iPhone app) receive a community.
+/// Apps only ever receive general-rated posts from the communities chosen
+/// here, so an instance can carry content that app stores do not allow.
+pub async fn set_community_app_visibility(
+    State(db): State<SqlitePool>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+    Json(input): Json<CommunityAppVisibility>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor = require_admin(&headers, &db).await?;
+    let updated = sqlx::query("UPDATE communities SET app_visible = ?1 WHERE slug = ?2")
+        .bind(input.visible)
+        .bind(&slug)
+        .execute(&db)
+        .await?
+        .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::Missing);
+    }
+    operations::clear_public_cache();
+    log_event(
+        &db,
+        "info",
+        "admin.community_app_visibility",
+        serde_json::json!({"actor_id": actor, "community": slug, "visible": input.visible}),
+    )
+    .await;
+    Ok(Json(
+        serde_json::json!({"community": slug, "app_visible": input.visible}),
+    ))
 }
 
 /// Whether visitors who have not picked a mode start in Bible mode. Each
@@ -4041,6 +4121,76 @@ pub async fn publish_content_runner(
     ))
 }
 
+#[derive(Deserialize)]
+pub struct SetContentRating {
+    /// One of `general`, `r`, or `x`. Validated by the same rules as an
+    /// uploader-supplied rating so an admin cannot set a value the database
+    /// would reject.
+    content_rating: String,
+    /// Optional free text kept in the audit log, so a correction can be
+    /// explained after the fact.
+    reason: Option<String>,
+}
+
+/// Correct a post's content rating after the fact.
+///
+/// Content arrives rated by the uploader or by the automatic classifier, and
+/// both get it wrong often enough that a mistaken upload needs undoing without
+/// waiting for the person who made it. The rating is the field the feed's
+/// `hide_r` and `hide_x` filters read, so a correction here is what actually
+/// stops a post being served to readers who asked not to see it.
+///
+/// The rating is recorded as `moderator` rather than overwriting the original
+/// provenance, so it stays visible that a human changed it and when.
+pub async fn set_post_content_rating(
+    State(db): State<SqlitePool>,
+    headers: HeaderMap,
+    Path(post_id): Path<i64>,
+    Json(input): Json<SetContentRating>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor = require_admin(&headers, &db).await?;
+    let rating = validate_content_rating(Some(input.content_rating.as_str()))?;
+
+    let previous: Option<String> =
+        sqlx::query_scalar("SELECT content_rating FROM posts WHERE id = ?1")
+            .bind(post_id)
+            .fetch_optional(&db)
+            .await?;
+    let previous = previous.ok_or(ApiError::Missing)?;
+
+    let updated: (String, String, DateTime<Utc>) = sqlx::query_as(
+        "UPDATE posts SET content_rating = ?1, content_rating_source = 'moderator', content_rating_confidence = NULL, content_rating_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2 RETURNING content_rating, content_rating_source, content_rating_updated_at",
+    )
+    .bind(&rating)
+    .bind(post_id)
+    .fetch_optional(&db)
+    .await?
+    .ok_or(ApiError::Missing)?;
+
+    operations::clear_public_cache();
+
+    log_event(
+        &db,
+        "info",
+        "admin.content_rating_corrected",
+        serde_json::json!({
+            "actor_id": actor,
+            "post_id": post_id,
+            "from": previous,
+            "to": rating,
+            "reason": input.reason,
+        }),
+    )
+    .await;
+
+    Ok(Json(serde_json::json!({
+        "post_id": post_id,
+        "content_rating": updated.0,
+        "content_rating_source": updated.1,
+        "content_rating_updated_at": updated.2,
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4102,6 +4252,73 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(remaining, 4);
+    }
+
+    #[sqlx::test(migrations = "./sqlite-migrations")]
+    async fn admins_can_remove_a_published_post(db: SqlitePool) {
+        let admin: i64 = sqlx::query_scalar(
+            "INSERT INTO authors(handle, is_admin) VALUES ('elder', 1) RETURNING id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO sessions(token_hash, author_id, expires_at) VALUES (?1, ?2, '2999-01-01T00:00:00Z')")
+            .bind(sha2::Sha256::digest("a".repeat(64).as_bytes()).to_vec())
+            .bind(admin)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO communities(slug,name) VALUES ('talks','Talks')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let post: i64 = sqlx::query_scalar("INSERT INTO posts(community_id,author_id,title,moderation_status) SELECT id, ?1, 'not him', 'approved' FROM communities WHERE slug='talks' RETURNING id")
+            .bind(admin)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "authorization",
+            format!("Bearer {}", "a".repeat(64)).parse().unwrap(),
+        );
+        let _ = remove_post(
+            State(db.clone()),
+            headers.clone(),
+            Path(post),
+            Json(RemovePost {
+                note: Some("not the subject".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let status: String =
+            sqlx::query_scalar("SELECT moderation_status FROM posts WHERE id = ?1")
+                .bind(post)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(status, "rejected");
+        assert!(matches!(
+            remove_post(
+                State(db.clone()),
+                headers,
+                Path(post + 100),
+                Json(RemovePost { note: None })
+            )
+            .await,
+            Err(ApiError::Missing)
+        ));
+        assert!(
+            remove_post(
+                State(db),
+                HeaderMap::new(),
+                Path(post),
+                Json(RemovePost { note: None })
+            )
+            .await
+            .is_err()
+        );
     }
 
     #[test]
@@ -4226,74 +4443,4 @@ mod tests {
         assert!(validate_days_of_week(&serde_json::json!([1, 1])).is_err());
         assert!(validate_days_of_week(&serde_json::json!([0, 7])).is_err());
     }
-}
-
-#[derive(Deserialize)]
-pub struct SetContentRating {
-    /// One of `general`, `r`, or `x`. Validated by the same rules as an
-    /// uploader-supplied rating so an admin cannot set a value the database
-    /// would reject.
-    content_rating: String,
-    /// Optional free text kept in the audit log, so a correction can be
-    /// explained after the fact.
-    reason: Option<String>,
-}
-
-/// Correct a post's content rating after the fact.
-///
-/// Content arrives rated by the uploader or by the automatic classifier, and
-/// both get it wrong often enough that a mistaken upload needs undoing without
-/// waiting for the person who made it. The rating is the field the feed's
-/// `hide_r` and `hide_x` filters read, so a correction here is what actually
-/// stops a post being served to readers who asked not to see it.
-///
-/// The rating is recorded as `moderator` rather than overwriting the original
-/// provenance, so it stays visible that a human changed it and when.
-pub async fn set_post_content_rating(
-    State(db): State<SqlitePool>,
-    headers: HeaderMap,
-    Path(post_id): Path<i64>,
-    Json(input): Json<SetContentRating>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let actor = require_admin(&headers, &db).await?;
-    let rating = validate_content_rating(Some(input.content_rating.as_str()))?;
-
-    let previous: Option<String> =
-        sqlx::query_scalar("SELECT content_rating FROM posts WHERE id = ?1")
-            .bind(post_id)
-            .fetch_optional(&db)
-            .await?;
-    let previous = previous.ok_or(ApiError::Missing)?;
-
-    let updated: (String, String, DateTime<Utc>) = sqlx::query_as(
-        "UPDATE posts SET content_rating = ?1, content_rating_source = 'moderator', content_rating_confidence = NULL, content_rating_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2 RETURNING content_rating, content_rating_source, content_rating_updated_at",
-    )
-    .bind(&rating)
-    .bind(post_id)
-    .fetch_optional(&db)
-    .await?
-    .ok_or(ApiError::Missing)?;
-
-    operations::clear_public_cache();
-
-    log_event(
-        &db,
-        "info",
-        "admin.content_rating_corrected",
-        serde_json::json!({
-            "actor_id": actor,
-            "post_id": post_id,
-            "from": previous,
-            "to": rating,
-            "reason": input.reason,
-        }),
-    )
-    .await;
-
-    Ok(Json(serde_json::json!({
-        "post_id": post_id,
-        "content_rating": updated.0,
-        "content_rating_source": updated.1,
-        "content_rating_updated_at": updated.2,
-    })))
 }

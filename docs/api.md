@@ -1,7 +1,11 @@
 # HTTP API contract
 
-All JSON endpoints return an `error` string for invalid requests. Public read
-endpoints require no account:
+All JSON endpoints return an `error` string for invalid requests. Every
+request needs `Authorization: Bearer <token>` except `GET /health`,
+`GET /ready`, `POST /api/accounts`, and `POST /api/sessions`. The website also
+accepts the session as an HttpOnly cookie for page loads, media, and reads.
+
+Read endpoints:
 
 - `GET /api/communities`
 - `GET /api/communities/:slug`
@@ -17,12 +21,17 @@ reader opts in. `ratings=r`, `ratings=x`, or `ratings=rx` selects only that
 rating (or both), and takes precedence over the hide options. The older
 `mature_only=true` parameter remains an alias for `ratings=rx`.
 
-Participation endpoints use `Authorization: Bearer <token>`. A missing,
+A missing,
 malformed, unknown, or expired token is answered with `401 Unauthorized` and
 `{"error":"Authentication required"}`; a suspended account receives `403`.
 Validation problems with the request body itself use `400`.
 
-- `POST /api/accounts` — create a handle and Argon2 password hash
+- `POST /api/accounts` — create a handle and Argon2 password hash. `invite` must
+  hold an unused, unexpired invite code
+- `GET /api/admin/invites` — list recent invites, without their codes (administrators)
+- `POST /api/admin/invites` — create a single-use invite with an optional `note`;
+  the response is the only time its `code` is shown (administrators)
+- `DELETE /api/admin/invites/:id` — withdraw an unused invite (administrators)
 - `POST /api/sessions` — receive a 30-day session token
 - `GET /api/me` — resolve the current handle
 - `DELETE /api/sessions` — revoke the presented token
@@ -66,7 +75,7 @@ durable asynchronous secondary replication; `0042_media_multiple_secondaries`
 allows more than one secondary provider. Posts reference asset IDs rather than
 provider URLs.
 
-The public delivery endpoints are:
+The delivery endpoints are:
 
 - `GET /media/:id` — original variant (legacy-compatible alias)
 - `GET /media/:id/original` — canonical original

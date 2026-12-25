@@ -19,7 +19,7 @@ function trustedProfileImage(raw) {
   }
 }
 
-export async function GET({ params, url }) {
+export async function GET({ params, url, fetch }) {
   if (!/^\d+$/.test(params.id)) return new Response('Not found', { status: 404 });
   let response;
   try {
