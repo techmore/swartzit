@@ -209,10 +209,10 @@
       {#if showWelcome}
         <section class="welcome" aria-label="About Swartzit">
           {#if data.bible?.enabled}
-            <p><strong>Scripture, sermons and study.</strong> Read and listen freely, no account needed.</p>
+            <p><strong>Scripture, sermons and study.</strong> Read and listen together.</p>
             <div class="welcome-actions"><a class="btn btn-sm" href="/bible">Open the Bible</a><button type="button" class="icon-btn dismiss" aria-label="Dismiss" title="Dismiss" onclick={dismissWelcome}><Icon name="x" size={16} /></button></div>
           {:else}
-            <p><strong>Read freely.</strong> Participate under a pseudonym. Take your community with you.</p>
+            <p>Participate under a pseudonym. Take your community with you.</p>
             <div class="welcome-actions"><a class="btn btn-sm" href="/signup">Join</a><a class="about-link" href="/about">About</a><button type="button" class="icon-btn dismiss" aria-label="Dismiss" title="Dismiss" onclick={dismissWelcome}><Icon name="x" size={16} /></button></div>
           {/if}
         </section>

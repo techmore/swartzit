@@ -64,6 +64,22 @@ export async function signIn({ handle, password }, { fetch: fetchImpl = globalTh
   return { ok: true, token: payload.token, expiresAt: payload.expires_at ?? null };
 }
 
+/**
+ * Turns a stored token into a session that page loads can use: the server
+ * answers a valid token with a cookie. Resolves to `ready`, `invalid` when the
+ * token has expired, or `blocked` when the cookie was not kept.
+ */
+export async function startWebSession(token, { fetch: fetchImpl = globalThis.fetch } = {}) {
+  if (!token) return 'invalid';
+  try {
+    const accepted = await fetchImpl('/api/me', { headers: { authorization: `Bearer ${token}` } });
+    if (!accepted.ok) return 'invalid';
+    // Without the header only the cookie can answer, which rules out a
+    // redirect loop between this page and one that needs a session.
+    return (await fetchImpl('/api/me')).ok ? 'ready' : 'blocked';
+  } catch { return 'invalid'; }
+}
+
 /** Stores the session token; returns false when storage is unavailable. */
 export function storeSessionToken(token, storage = globalThis.localStorage) {
   try { storage.setItem(SESSION_STORAGE_KEY, token); return true; } catch { return false; }

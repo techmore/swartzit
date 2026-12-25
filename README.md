@@ -8,7 +8,7 @@ See [deployment and full-data migration](docs/sqlite-single-instance.md).
 
 Production release safety, database backups, restore rehearsals, and the Linux auto-update workflow are documented in [`docs/release-operations.md`](docs/release-operations.md).
 
-Swartzit is a self-hosted discussion commons: a public, readable timeline with
+Swartzit is a self-hosted discussion commons: a readable, members-only timeline with
 communities, pseudonymous accounts, local voting and comments, source-aware
 imports, media metadata, bookmarks, reading history, and a small admin surface.
 It is designed to run on a Mac or a small server that you control, with the
@@ -20,14 +20,14 @@ database and public web address kept separate from the application process.
 
 ![Browse communities](docs/screenshots/communities.png)
 
-Browse communities without an account, follow topics when signed in, open a
-discussion with source attribution, and export public data. Imported posts keep
+Sign in to browse communities, follow topics, open a discussion with source
+attribution, and export its data. Imported posts keep
 their original source link and metrics distinct from Swartzit’s local score,
 views, and comments.
 
 ![Discussion view](docs/screenshots/discussion.png)
 
-The About page explains the public-first model and the app also includes sign-in,
+The About page explains the model and the app also includes sign-in,
 signup, bookmarks, reading history, dark mode, media controls, and admin tools
 for crawler jobs, reports, logs, users, and runtime health.
 
@@ -292,7 +292,7 @@ Configure an account hash with `SWARTZIT_CATBOX_USERHASH` if account-scoped
 deletion is needed. Review Catbox’s current terms before enabling external
 sharing for a hosted or commercial instance.
 
-> Read freely. Participate under a pseudonym. Take your community with you.
+> Participate under a pseudonym. Take your community with you.
 
 ## Instance administration
 
@@ -349,9 +349,9 @@ IP addresses, headers, request bodies, tokens, query strings, and raw paths.
 Admin polling and page-view events are excluded from the request log. This ring
 does not manage external process-manager/stdout logs or external storage retention.
 
-Swartzit is a self-hosted discussion prototype with public reading, pseudonymous
+Swartzit is a self-hosted discussion prototype with sign-in required, pseudonymous
 accounts, communities, posts, threaded comments, voting, subscriptions, search,
-public exports, and an admin dashboard.
+data exports, and an admin dashboard.
 
 ### Biblical mode
 
@@ -691,8 +691,8 @@ brew install cloudflared # Only if not already installed
 cloudflared tunnel --url http://127.0.0.1:4173
 ```
 
-Share the generated `https://…trycloudflare.com` URL. Visitors can read in an
-ordinary browser, create accounts, and sign in. Admins use the same URL with
+Share the generated `https://…trycloudflare.com` URL. Visitors can create
+accounts, sign in, and read in an ordinary browser. Admins use the same URL with
 `/admin`. Sign in again when changing from localhost to a public URL because
 browser sessions are stored per origin.
 
@@ -1063,6 +1063,7 @@ for every avatar request:
 
 ```sh
 API_URL=http://127.0.0.1:18080 \
+SWARTZIT_SESSION_TOKEN=... \
 PROFILE_IMAGE_CACHE_DIR=/var/lib/swartzit/profile-cache \
 node scripts/cache-profile-images.mjs
 ```

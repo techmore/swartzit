@@ -7,10 +7,12 @@
   import PostComposer from '#lib/PostComposer.svelte';
   import AudioPlayer from '#lib/AudioPlayer.svelte';
   import NavProgress from '#lib/NavProgress.svelte';
+  import { readSessionToken } from '#lib/session-store.js';
   import { afterNavigate } from '$app/navigation';
 afterNavigate(({ to }) => {
   if (to && !to.url.pathname.startsWith('/admin')) {
-    fetch('/api/views', { method: 'POST' }).catch(() => {});
+    const token = readSessionToken();
+    if (token) fetch('/api/views', { method: 'POST', headers: { authorization: `Bearer ${token}` } }).catch(() => {});
     window.dispatchEvent(new CustomEvent('project:page', {detail: to.url.pathname}));
   }
 });

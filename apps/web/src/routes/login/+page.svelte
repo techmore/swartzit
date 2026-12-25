@@ -1,10 +1,14 @@
 <script>
   import { onMount } from 'svelte';
-  import { safeNextPath, signIn, storeSessionToken } from '#lib/auth-session.mjs';
+  import { safeNextPath, signIn, startWebSession, storeSessionToken } from '#lib/auth-session.mjs';
+  import { readSessionToken } from '#lib/session-store.js';
   let handle = '', password = '', message = '', error = '', busy = false, next = '/', visible = false;
-  onMount(() => {
+  const blocked = 'Signed in, but this browser blocks cookies, so the session could not be kept. Allow cookies for this site and try again.';
+  onMount(async () => {
     next = safeNextPath(location.search);
-    if (new URLSearchParams(location.search).has('created')) message = 'Account created. Sign in with your new password.';
+    if (new URLSearchParams(location.search).has('created')) { message = 'Account created. Sign in with your new password.'; return; }
+    // A browser that is already signed in continues without a second prompt.
+    if (await startWebSession(readSessionToken()) === 'ready') window.location.replace(next);
   });
   async function submit(event) {
     event.preventDefault();
@@ -17,6 +21,7 @@
         error = 'Signed in, but this browser blocks site storage, so the session could not be kept. Allow storage for this site and try again.';
         return;
       }
+      if (await startWebSession(result.token) !== 'ready') { error = blocked; return; }
       window.location.assign(next);
     } finally { busy = false; }
   }
@@ -24,7 +29,7 @@
 <svelte:head><title>Sign in — Swartzit</title></svelte:head>
 <main id="main-content" class="auth">
   <p class="eyebrow">Welcome back</p><h1>Sign in</h1>
-  <p class="lede">Your public reading never depended on an account. Sign in when you’re ready to participate.</p>
+  <p class="lede">Sign in to read and take part.</p>
   {#if message}<p class="form-message" role="status">{message}</p>{/if}
   <form onsubmit={submit} aria-busy={busy} aria-describedby={error ? 'login-error' : undefined}>
     <label>Handle<input id="login-username" name="username" bind:value={handle} autocomplete="username" autocapitalize="none" spellcheck="false" required disabled={busy} /></label>

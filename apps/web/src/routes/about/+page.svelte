@@ -2,16 +2,16 @@
 
 <main id="main-content" class="about-page">
   <section class="about-hero">
-    <p class="eyebrow">The open discussion network</p>
+    <p class="eyebrow">A self-hosted discussion network</p>
     <h1>Conversations that belong to their communities.</h1>
-    <p class="lede">Public posts and comments stay readable without an account. Join when you’re ready to contribute.</p>
-    <div class="actions"><a class="btn" href="/">Browse discussions</a><a class="btn btn-secondary" href="/signup">Create account</a></div>
+    <p class="lede">A place to read and talk with the people on this server.</p>
+    <div class="actions"><a class="btn" href="/">Browse discussions</a></div>
   </section>
 
   <section class="pillars" aria-label="Principles">
-    <div class="card"><h2>Read freely</h2><p>No login wall stands between a reader and a public conversation. Open a link, read the discussion, follow an idea.</p></div>
+    <div class="card"><h2>For the people here</h2><p>Discussions are for people with an account on this server. Sign in to read, follow an idea, and reply.</p></div>
     <div class="card"><h2>Participate under a pseudonym</h2><p>Choose a handle for your conversations. No real name or external identity provider is required.</p></div>
-    <div class="card"><h2>Take your community with you</h2><p>Public data can be exported at any time, so communities are never locked in. Migration is a design goal.</p></div>
+    <div class="card"><h2>Take your community with you</h2><p>Discussions can be exported at any time, so communities are never locked in. Migration is a design goal.</p></div>
   </section>
 </main>
 

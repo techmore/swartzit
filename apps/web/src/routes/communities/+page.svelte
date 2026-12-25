@@ -73,7 +73,7 @@
       <div><button disabled={busy}>{busy ? 'Creating…' : 'Create community'}</button></div>
       {#if error}<p class="form-error" role="alert">{error}</p>{/if}
     </form>
-    {:else}<p class="muted"><a class="inline" href={signInHref}>Sign in</a> to create a community. Everyone can browse without an account.</p>{/if}
+    {:else}<p class="muted"><a class="inline" href={signInHref}>Sign in</a> to create a community.</p>{/if}
   </section>
 </main>
 <style>

@@ -5,7 +5,14 @@ import { fileURLToPath } from 'node:url';
 
 const webRoot = fileURLToPath(new URL('../apps/web/', import.meta.url));
 const communities = [{ slug: 'general', name: 'Runtime endpoint fixture', description: 'Smoke fixture', post_count: 0 }];
+const token = 'a'.repeat(64);
+const authorization = `Bearer ${token}`;
 const fixture = createServer((request, response) => {
+  if (request.headers.authorization !== authorization) {
+    response.writeHead(401, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: 'Authentication required' }));
+    return;
+  }
   const path = new URL(request.url, 'http://fixture').pathname;
   const body = path === '/api/communities' ? communities
     : path === '/api/posts' ? { posts: [], has_more: false }
@@ -35,7 +42,7 @@ try {
   let ready = false;
   for (let attempt = 0; attempt < 40; attempt++) {
     try {
-      const response = await fetch(`${origin}/api/communities`, { signal: AbortSignal.timeout(1000) });
+      const response = await fetch(`${origin}/api/communities`, { headers: { authorization }, signal: AbortSignal.timeout(1000) });
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), communities);
       ready = true;
@@ -46,12 +53,27 @@ try {
     }
   }
   assert.ok(ready, `Built app did not use runtime API_URL: ${output}`);
+  const request = (path, headers = {}) => fetch(origin + path, { headers, redirect: 'manual', signal: AbortSignal.timeout(5000) });
+  for (const path of ['/', '/communities', '/about', '/post/1', '/communities/__data.json']) {
+    const response = await request(path);
+    if (path.endsWith('__data.json')) assert.match((await response.json()).location, /^\/login/, `${path} is open`);
+    else assert.match(`${response.status} ${response.headers.get('location')}`, /^303 \/login/, `${path} is open`);
+  }
+  assert.equal((await request('/api/communities')).status, 401);
+  const signedIn = await request('/api/me', { authorization });
+  const cookie = signedIn.headers.getSetCookie().find(value => value.startsWith('swartzit_session='))?.split(';')[0];
+  assert.ok(cookie, 'A valid token did not start a page session');
+  assert.equal((await request('/media/1', { cookie })).status, 200);
+  assert.equal((await request('/api/communities', { cookie })).status, 200);
+  for (const path of ['/login', '/signup', '/logout', '/privacy', '/terms']) {
+    assert.equal((await request(path)).status, 200, `${path} needs an account`);
+  }
   for (const path of ['/', '/communities', '/login', '/about']) {
-    const response = await fetch(origin + path, { signal: AbortSignal.timeout(5000) });
+    const response = await request(path, { cookie });
     assert.equal(response.status, 200, `${path} failed SSR`);
     assert.match(await response.text(), /swartzit/i);
   }
-  console.log('Built web app honors runtime API_URL; public pages render successfully.');
+  console.log('Built web app honors runtime API_URL; pages require sign-in and render with a session.');
 } finally {
   child.kill('SIGTERM');
   fixture.closeAllConnections();

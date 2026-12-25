@@ -2,8 +2,9 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{DefaultBodyLimit, MatchedPath, Path, Query, Request, State},
+    http::{HeaderMap, Method, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post as post_method},
 };
@@ -3006,114 +3007,52 @@ fn spawn_maintenance(db: SqlitePool) {
     });
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    STARTED_AT.set(Utc::now()).ok();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "swartzit_server=info".into()),
-        )
-        .init();
-    let database_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
-    let max_connections = std::env::var("SWARTZIT_DB_MAX_CONNECTIONS")
-        .ok()
-        .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or(5)
-        .clamp(1, 32);
-    let db = crate::db::connect(&database_url, max_connections).await?;
-    if std::env::args().any(|a| a == "--seed-communities") {
-        let inserted = sqlx::raw_sql(include_str!("../starter-communities.sql"))
-            .execute(&db)
-            .await?
-            .rows_affected();
-        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM communities")
-            .fetch_one(&db)
-            .await?;
-        println!(
-            "Starter communities ready: {total} total ({inserted} newly added). Existing communities preserved."
-        );
-        return Ok(());
+/// The only requests answered without a session: health probes, and creating an
+/// account or signing in. Everything else is denied by `require_session`.
+fn is_public_route(method: &Method, route: &str) -> bool {
+    matches!(
+        (method.as_str(), route),
+        ("GET" | "HEAD", "/health" | "/ready") | ("POST", "/api/accounts" | "/api/sessions")
+    )
+}
+
+/// Requires a signed-in session for every request outside `is_public_route`.
+/// Handlers still make their own suspension, ownership and admin checks.
+async fn require_session(
+    State(db): State<SqlitePool>,
+    request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    let public = request
+        .extensions()
+        .get::<MatchedPath>()
+        .is_some_and(|route| is_public_route(request.method(), route.as_str()));
+    if public {
+        return Ok(next.run(request).await);
     }
-    if std::env::args().any(|a| a == "--bootstrap-admin") {
-        let handle = std::env::var("ADMIN_HANDLE")
-            .unwrap_or_else(|_| "techmore".into())
-            .trim()
-            .to_ascii_lowercase();
-        let mut tx = crate::db::begin_immediate(&db).await?;
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM authors WHERE handle = ?1 AND password_hash IS NOT NULL)",
-        )
-        .bind(&handle)
-        .fetch_one(&mut *tx)
-        .await?;
-        if exists && std::env::var("RESET_ADMIN_PASSWORD").as_deref() != Ok("1") {
-            sqlx::query("UPDATE authors SET is_admin = TRUE WHERE handle = ?1")
-                .bind(&handle)
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            log_event(
-                &db,
-                "info",
-                "admin.promoted",
-                serde_json::json!({"handle": handle}),
-            )
-            .await;
-            println!(
-                "Administrator ready: u/{handle}. Existing password preserved. Sign in at /login, then open /admin."
-            );
-            return Ok(());
-        }
-        let supplied = std::env::var("ADMIN_PASSWORD").ok();
-        let password = supplied.clone().unwrap_or_else(|| {
-            let mut bytes = [0u8; 24];
-            rand::rng().fill_bytes(&mut bytes);
-            hex::encode(bytes)
-        });
-        if !(12..=256).contains(&password.len())
-            || !(3..=32).contains(&handle.len())
-            || !handle
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        {
-            return Err("Invalid handle or password length".into());
-        }
-        let hash = hash_password(&password).map_err(|_| "could not hash administrator password")?;
-        sqlx::query("INSERT INTO authors (handle, password_hash, is_admin) VALUES (?1, ?2, TRUE) ON CONFLICT (handle) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_admin = TRUE")
-            .bind(&handle).bind(hash).execute(&mut *tx).await?;
-        sqlx::query(
-            "DELETE FROM sessions WHERE author_id = (SELECT id FROM authors WHERE handle = ?1)",
-        )
-        .bind(&handle)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        log_event(
-            &db,
-            "info",
-            "admin.bootstrapped",
-            serde_json::json!({"handle": handle}),
-        )
-        .await;
-        println!("Administrator account ready: u/{handle}");
-        if supplied.is_none() {
-            println!("Generated password (save now): {password}");
-        }
-        return Ok(());
+    let headers = request.headers().clone();
+    authenticated_author(&headers, &db).await?;
+    let mut response = next.run(request).await;
+    // Media handlers mark immutable files `public`; shared caches must not
+    // keep a copy that needs a session.
+    let private = response
+        .headers()
+        .get("cache-control")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("public"))
+        .and_then(|rest| format!("private{rest}").parse().ok());
+    if let Some(value) = private {
+        response.headers_mut().insert("cache-control", value);
     }
-    if std::env::args().any(|a| a == "--seed-demo") {
-        seed(&db).await?;
-        return Ok(());
-    }
-    if std::env::var("SWARTZIT_DISABLE_MAINTENANCE").as_deref() != Ok("1") {
-        spawn_maintenance(db.clone());
-    }
+    Ok(response)
+}
+
+fn app(db: SqlitePool) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods(Any)
         .allow_headers(Any);
-    let app = Router::new()
+    Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/.well-known/nodeinfo", get(nodeinfo))
@@ -3398,12 +3337,124 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/media/{id}", get(media))
         .route("/api/export", get(export))
         .route("/feed.xml", get(feed))
+        // Outside every route, so a new route needs a session unless it is
+        // added to `is_public_route`.
+        .layer(axum::middleware::from_fn_with_state(
+            db.clone(),
+            require_session,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             db.clone(),
             operations::observe,
         ))
         .layer(cors)
-        .with_state(db.clone());
+        .with_state(db)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    STARTED_AT.set(Utc::now()).ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "swartzit_server=info".into()),
+        )
+        .init();
+    let database_url = std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required")?;
+    let max_connections = std::env::var("SWARTZIT_DB_MAX_CONNECTIONS")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(5)
+        .clamp(1, 32);
+    let db = crate::db::connect(&database_url, max_connections).await?;
+    if std::env::args().any(|a| a == "--seed-communities") {
+        let inserted = sqlx::raw_sql(include_str!("../starter-communities.sql"))
+            .execute(&db)
+            .await?
+            .rows_affected();
+        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM communities")
+            .fetch_one(&db)
+            .await?;
+        println!(
+            "Starter communities ready: {total} total ({inserted} newly added). Existing communities preserved."
+        );
+        return Ok(());
+    }
+    if std::env::args().any(|a| a == "--bootstrap-admin") {
+        let handle = std::env::var("ADMIN_HANDLE")
+            .unwrap_or_else(|_| "techmore".into())
+            .trim()
+            .to_ascii_lowercase();
+        let mut tx = crate::db::begin_immediate(&db).await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM authors WHERE handle = ?1 AND password_hash IS NOT NULL)",
+        )
+        .bind(&handle)
+        .fetch_one(&mut *tx)
+        .await?;
+        if exists && std::env::var("RESET_ADMIN_PASSWORD").as_deref() != Ok("1") {
+            sqlx::query("UPDATE authors SET is_admin = TRUE WHERE handle = ?1")
+                .bind(&handle)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            log_event(
+                &db,
+                "info",
+                "admin.promoted",
+                serde_json::json!({"handle": handle}),
+            )
+            .await;
+            println!(
+                "Administrator ready: u/{handle}. Existing password preserved. Sign in at /login, then open /admin."
+            );
+            return Ok(());
+        }
+        let supplied = std::env::var("ADMIN_PASSWORD").ok();
+        let password = supplied.clone().unwrap_or_else(|| {
+            let mut bytes = [0u8; 24];
+            rand::rng().fill_bytes(&mut bytes);
+            hex::encode(bytes)
+        });
+        if !(12..=256).contains(&password.len())
+            || !(3..=32).contains(&handle.len())
+            || !handle
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err("Invalid handle or password length".into());
+        }
+        let hash = hash_password(&password).map_err(|_| "could not hash administrator password")?;
+        sqlx::query("INSERT INTO authors (handle, password_hash, is_admin) VALUES (?1, ?2, TRUE) ON CONFLICT (handle) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_admin = TRUE")
+            .bind(&handle).bind(hash).execute(&mut *tx).await?;
+        sqlx::query(
+            "DELETE FROM sessions WHERE author_id = (SELECT id FROM authors WHERE handle = ?1)",
+        )
+        .bind(&handle)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        log_event(
+            &db,
+            "info",
+            "admin.bootstrapped",
+            serde_json::json!({"handle": handle}),
+        )
+        .await;
+        println!("Administrator account ready: u/{handle}");
+        if supplied.is_none() {
+            println!("Generated password (save now): {password}");
+        }
+        return Ok(());
+    }
+    if std::env::args().any(|a| a == "--seed-demo") {
+        seed(&db).await?;
+        return Ok(());
+    }
+    if std::env::var("SWARTZIT_DISABLE_MAINTENANCE").as_deref() != Ok("1") {
+        spawn_maintenance(db.clone());
+    }
+    let app = app(db.clone());
     let bind = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!(%bind, "Swartzit API listening");
@@ -3446,6 +3497,121 @@ async fn seed(db: &SqlitePool) -> Result<(), sqlx::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Every path registered in `app`, read from its source so that a newly
+    /// added route is covered without editing this test.
+    fn registered_routes() -> Vec<String> {
+        let source = include_str!("main.rs");
+        let start = source.find("fn app(db: SqlitePool)").unwrap();
+        let end = start + source[start..].find("#[tokio::main]").unwrap();
+        let routes: Vec<String> = source[start..end]
+            .split(".route(")
+            .skip(1)
+            .map(|rest| rest.split('"').nth(1).unwrap().to_owned())
+            .collect();
+        assert!(routes.len() > 90, "found only {} routes", routes.len());
+        assert!(routes.iter().all(|route| route.starts_with('/')));
+        routes
+    }
+    async fn serve(db: &SqlitePool) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = app(db.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        base
+    }
+    #[sqlx::test(migrations = "./sqlite-migrations")]
+    async fn every_route_requires_a_session_except_the_allowlist(db: SqlitePool) {
+        let base = serve(&db).await;
+        let client = reqwest::Client::new();
+        let mut open = Vec::new();
+        let mut routes = registered_routes();
+        routes.push("/not-a-route".into());
+        for route in &routes {
+            let path = route
+                .replace("{slug}", "general")
+                .replace("{handle}", "alice")
+                .replace("{variant}", "original")
+                .replace("{id}", "1")
+                .replace("{run_id}", "1");
+            for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] {
+                let status = client
+                    .request(method.parse().unwrap(), format!("{base}{path}"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status();
+                if status != StatusCode::UNAUTHORIZED {
+                    open.push(format!("{method} {route}"));
+                }
+            }
+        }
+        assert_eq!(
+            open,
+            [
+                "GET /health",
+                "HEAD /health",
+                "GET /ready",
+                "HEAD /ready",
+                "POST /api/accounts",
+                "POST /api/sessions",
+            ]
+        );
+    }
+    #[sqlx::test(migrations = "./sqlite-migrations")]
+    async fn first_account_can_be_created_and_signed_in(db: SqlitePool) {
+        let base = serve(&db).await;
+        let client = reqwest::Client::new();
+        let credentials =
+            serde_json::json!({"handle": "owner", "password": "correct horse battery"});
+        let created = client
+            .post(format!("{base}/api/accounts"))
+            .json(&credentials)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let session: serde_json::Value = client
+            .post(format!("{base}/api/sessions"))
+            .json(&credentials)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let token = session["token"].as_str().unwrap();
+        for path in [
+            "/api/me",
+            "/api/posts",
+            "/api/communities",
+            "/api/bible/config",
+            "/api/export",
+            "/feed.xml",
+            "/.well-known/nodeinfo",
+        ] {
+            let response = client
+                .get(format!("{base}{path}"))
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+        }
+        let signed_out = client
+            .delete(format!("{base}/api/sessions"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert!(signed_out.status().is_success());
+        let after = client
+            .get(format!("{base}/api/posts"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+    }
     #[test]
     fn authentication_failures_are_401_not_400() {
         assert_eq!(
