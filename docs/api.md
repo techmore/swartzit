@@ -26,7 +26,12 @@ malformed, unknown, or expired token is answered with `401 Unauthorized` and
 `{"error":"Authentication required"}`; a suspended account receives `403`.
 Validation problems with the request body itself use `400`.
 
-- `POST /api/accounts` — create a handle and Argon2 password hash
+- `POST /api/accounts` — create a handle and Argon2 password hash. `invite` must
+  hold an unused, unexpired invite code
+- `GET /api/admin/invites` — list recent invites, without their codes (administrators)
+- `POST /api/admin/invites` — create a single-use invite with an optional `note`;
+  the response is the only time its `code` is shown (administrators)
+- `DELETE /api/admin/invites/:id` — withdraw an unused invite (administrators)
 - `POST /api/sessions` — receive a 30-day session token
 - `GET /api/me` — resolve the current handle
 - `DELETE /api/sessions` — revoke the presented token

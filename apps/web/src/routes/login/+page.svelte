@@ -40,7 +40,7 @@
     {#if error}<p id="login-error" class="form-error" role="alert">{error}</p>{/if}
     <button type="submit" class="btn-block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
   </form>
-  <p class="switch">New here? <a href={next === '/' ? '/signup' : `/signup?next=${encodeURIComponent(next)}`}>Create an account</a>.</p>
+  <p class="switch">Have an invite? <a href={next === '/' ? '/signup' : `/signup?next=${encodeURIComponent(next)}`}>Create an account</a>.</p>
 </main>
 <style>
   .label-row { display: flex; justify-content: space-between; align-items: baseline; }

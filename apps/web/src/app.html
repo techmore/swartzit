@@ -2,7 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="referrer" content="no-referrer" />
+    <!-- Other sites get no referrer. "no-referrer" would also blank the Origin of
+         our own form posts, and sign-up would be refused as cross-site. -->
+    <meta name="referrer" content="same-origin" />
     <!-- viewport-fit=cover makes env(safe-area-inset-*) real on iPhone; app.css pads for it. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#faf8f3" />

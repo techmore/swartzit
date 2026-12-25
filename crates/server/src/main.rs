@@ -18,6 +18,7 @@ mod admin;
 mod bookmarks;
 mod db;
 mod imports;
+mod invites;
 mod media_store;
 mod moderation;
 mod operations;
@@ -225,6 +226,8 @@ struct ProfileQuery {
 struct SignupRequest {
     handle: String,
     password: String,
+    #[serde(default)]
+    invite: String,
 }
 #[derive(Serialize)]
 struct SignupResponse {
@@ -978,6 +981,7 @@ async fn signup(
     State(db): State<SqlitePool>,
     Json(input): Json<SignupRequest>,
 ) -> Result<(StatusCode, Json<SignupResponse>), ApiError> {
+    invites::check(&db, &input.invite).await?;
     let handle = input.handle.trim().to_ascii_lowercase();
     if !(3..=32).contains(&handle.len())
         || !handle
@@ -995,10 +999,7 @@ async fn signup(
     }
     let hash = hash_password(&input.password)
         .map_err(|_| ApiError::Invalid("Could not create account"))?;
-    let inserted = sqlx::query_scalar::<_, String>("INSERT INTO authors (handle, password_hash) VALUES (?1, ?2) ON CONFLICT (handle) DO NOTHING RETURNING handle").bind(&handle).bind(hash).fetch_optional(&db).await?;
-    if inserted.is_none() {
-        return Err(ApiError::Invalid("That handle is already in use"));
-    }
+    invites::redeem(&db, &input.invite, &handle, &hash).await?;
     log_event(
         &db,
         "info",
@@ -3138,6 +3139,14 @@ fn app(db: SqlitePool) -> Router {
         .route("/api/admin/logs", get(admin::logs))
         .route("/api/admin/users", get(admin::users))
         .route(
+            "/api/admin/invites",
+            get(invites::list).post(invites::create),
+        )
+        .route(
+            "/api/admin/invites/{id}",
+            axum::routing::delete(invites::withdraw),
+        )
+        .route(
             "/api/admin/users/{id}/revoke-sessions",
             post_method(admin::revoke),
         )
@@ -3557,12 +3566,42 @@ mod tests {
             ]
         );
     }
+    /// An account with a live session. Returns its id and token.
+    async fn signed_in(db: &SqlitePool, handle: &str, admin: bool) -> (i64, String) {
+        let author: i64 =
+            sqlx::query_scalar("INSERT INTO authors(handle,is_admin) VALUES (?1,?2) RETURNING id")
+                .bind(handle)
+                .bind(admin)
+                .fetch_one(db)
+                .await
+                .unwrap();
+        let token = hex::encode(Sha256::digest(handle.as_bytes()));
+        sqlx::query("INSERT INTO sessions(token_hash,author_id,expires_at) VALUES (?1,?2,strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 hour'))")
+            .bind(Sha256::digest(token.as_bytes()).to_vec())
+            .bind(author)
+            .execute(db)
+            .await
+            .unwrap();
+        (author, token)
+    }
     #[sqlx::test(migrations = "./sqlite-migrations")]
-    async fn first_account_can_be_created_and_signed_in(db: SqlitePool) {
+    async fn an_invited_account_can_be_created_and_signed_in(db: SqlitePool) {
         let base = serve(&db).await;
         let client = reqwest::Client::new();
-        let credentials =
-            serde_json::json!({"handle": "owner", "password": "correct horse battery"});
+        let (_, admin) = signed_in(&db, "owner", true).await;
+        let invite: serde_json::Value = client
+            .post(format!("{base}/api/admin/invites"))
+            .bearer_auth(&admin)
+            .json(&serde_json::json!({"note": "for alice"}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let credentials = serde_json::json!({
+            "handle": "alice", "password": "correct horse battery", "invite": invite["code"]
+        });
         let created = client
             .post(format!("{base}/api/accounts"))
             .json(&credentials)
@@ -3611,6 +3650,137 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+    }
+    #[sqlx::test(migrations = "./sqlite-migrations")]
+    async fn accounts_need_an_unused_unexpired_invite(db: SqlitePool) {
+        let base = serve(&db).await;
+        let client = reqwest::Client::new();
+        let (_, admin) = signed_in(&db, "owner", true).await;
+        let (_, member) = signed_in(&db, "member", false).await;
+        let invites = format!("{base}/api/admin/invites");
+        let invite = async || -> serde_json::Value {
+            let response = client
+                .post(&invites)
+                .bearer_auth(&admin)
+                .json(&serde_json::json!({}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CREATED);
+            response.json().await.unwrap()
+        };
+        let join = async |handle: &str, invite: serde_json::Value| {
+            client
+                .post(format!("{base}/api/accounts"))
+                .json(&serde_json::json!({
+                    "handle": handle, "password": "correct horse battery", "invite": invite
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status()
+        };
+
+        // Without a real invite nobody gets in.
+        let bare = client
+            .post(format!("{base}/api/accounts"))
+            .json(&serde_json::json!({"handle": "nobody", "password": "correct horse battery"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bare.status(), StatusCode::BAD_REQUEST);
+        for code in ["", " ", "%", &"0".repeat(40)] {
+            assert_eq!(join("nobody", code.into()).await, StatusCode::BAD_REQUEST);
+        }
+
+        // A taken handle does not spend the invite; a new account does.
+        let first = invite().await;
+        assert_eq!(
+            join("member", first["code"].clone()).await,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            join("alice", first["code"].clone()).await,
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            join("bob", first["code"].clone()).await,
+            StatusCode::BAD_REQUEST
+        );
+
+        // Two people racing for one invite: exactly one account.
+        let raced = invite().await;
+        let results = tokio::join!(
+            join("racer_one", raced["code"].clone()),
+            join("racer_two", raced["code"].clone())
+        );
+        assert_eq!(
+            [results.0, results.1]
+                .iter()
+                .filter(|status| **status == StatusCode::CREATED)
+                .count(),
+            1
+        );
+
+        // Expired and withdrawn invites stop working.
+        let late = invite().await;
+        sqlx::query("UPDATE invites SET expires_at='2020-01-01T00:00:00.000Z' WHERE id=?1")
+            .bind(late["id"].as_i64())
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            join("carol", late["code"].clone()).await,
+            StatusCode::BAD_REQUEST
+        );
+        let gone = invite().await;
+        let withdraw = async |id: &serde_json::Value, token: &str| {
+            client
+                .delete(format!("{invites}/{id}"))
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        };
+        assert_eq!(withdraw(&gone["id"], &member).await, StatusCode::FORBIDDEN);
+        assert_eq!(withdraw(&gone["id"], &admin).await, StatusCode::NO_CONTENT);
+        assert_eq!(
+            join("carol", gone["code"].clone()).await,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            withdraw(&first["id"], &admin).await,
+            StatusCode::NOT_FOUND,
+            "a used invite is kept as a record"
+        );
+
+        // Only administrators manage invites, and codes are never shown again.
+        for request in [
+            client.get(&invites),
+            client.post(&invites).json(&serde_json::json!({})),
+        ] {
+            let status = request.bearer_auth(&member).send().await.unwrap().status();
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+        let listed = client
+            .get(&invites)
+            .bearer_auth(&admin)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(listed.contains("\"used_by\":\"alice\""), "{listed}");
+        assert!(!listed.contains(first["code"].as_str().unwrap()));
+        let joined: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM authors WHERE handle IN ('nobody','bob','carol')",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(joined, 0);
     }
     #[test]
     fn authentication_failures_are_401_not_400() {

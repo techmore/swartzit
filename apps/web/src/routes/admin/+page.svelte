@@ -3,6 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { replaceState } from '$app/navigation';
   import ImportPanel from '#lib/ImportPanel.svelte';
+  import InvitePanel from '#lib/InvitePanel.svelte';
   import AdminMediaPreview from '#lib/AdminMediaPreview.svelte';
   import { isFailedRunnerRun, nextRunnerCopyName, runnerFailureHint } from '#lib/content-runner-editor.mjs';
   const groups = [
@@ -707,6 +708,7 @@
         <p class="muted">Page loads count JavaScript navigation, including repeats, not unique people. No visitor identifiers are collected. Historical traffic is not stored.</p>
       </section>
     {:else}
+      {#if tab === 'Users'}<InvitePanel {api} />{/if}
       <form class="admin-toolbar" onsubmit={(e) => { e.preventDefault(); filter(); }}>
         <input aria-label="Search this view" placeholder={tab === 'Users' ? 'Search handles…' : tab === 'Logs' ? 'Search events or details…' : tab === 'Comments' ? 'Search comments, authors, or discussions…' : 'Search content…'} bind:value={search} maxlength="200" />
         {#if tab === 'Logs'}<select aria-label="Severity" bind:value={level} onchange={filter}><option value="">All levels</option><option>info</option><option>warn</option><option>error</option></select>{/if}

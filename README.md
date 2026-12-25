@@ -773,21 +773,22 @@ mkdir -p .local
 export DATABASE_URL="sqlite:$PWD/.local/swartzit.sqlite"
 cargo run -p swartzit-server -- --seed-demo
 cargo run -p swartzit-server
-curl http://127.0.0.1:8080/api/posts
-# Subscribe without an account or JavaScript
-curl http://127.0.0.1:8080/feed.xml
-
-# Create a pseudonymous account (passwords are stored as Argon2 hashes)
+# Create a pseudonymous account (passwords are stored as Argon2 hashes).
+# Administrators create invite codes under Admin → Users.
 curl -X POST http://127.0.0.1:8080/api/accounts \
   -H 'content-type: application/json' \
-  -d '{"handle":"new_reader","password":"a long passphrase"}'
+  -d '{"handle":"new_reader","password":"a long passphrase","invite":"CODE"}'
 
 # Start a 30-day session
 curl -X POST http://127.0.0.1:8080/api/sessions \
   -H 'content-type: application/json' \
   -d '{"handle":"new_reader","password":"a long passphrase"}'
 
-# Use the returned token to publish
+# Use the returned token to read, or to subscribe to the feed
+curl -H 'authorization: Bearer TOKEN' http://127.0.0.1:8080/api/posts
+curl -H 'authorization: Bearer TOKEN' http://127.0.0.1:8080/feed.xml
+
+# Use it to publish
 curl -X POST http://127.0.0.1:8080/api/communities \
   -H 'authorization: Bearer TOKEN' -H 'content-type: application/json' \
   -d '{"slug":"localnet","name":"Local Net","description":"A community with its own home."}'
